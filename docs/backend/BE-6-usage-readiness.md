@@ -130,3 +130,14 @@ Exact-head workspace CI [#46102215901](https://github.com/azaleaforge-ctrl/Azale
 - Initial workspace CI [#46223931772](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46223931772) failed because the new test searched SSE frames using the literal two-character sequence `\\n`; the production SSE route was not the cause. Commit `c6eb9c7` now splits on LF/CRLF.
 - Corrected workspace CI [#46224272253](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224272253), CodeQL [#46224272215](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224272215) and Gitleaks [#46224272197](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224272197) passed. The 24-client test passed in 1.219 seconds, including its initial-event and reconnect p95 assertions under 2 seconds.
 - This is deterministic in-process HTTP regression coverage with a fake database; hosted multi-instance/PostgreSQL soak, real network behavior, manual CodeQL triage and approved-provider E2E remain open.
+
+## PostgreSQL-backed SSE integration follow-up — 29 November 2026
+
+A new follow-up branch adds `apps/api/test/events-stream.integration.test.ts` using the CI PostgreSQL service and the real Prisma `OutboxEvent` table. The test covers:
+
+- User-scoped replay against persisted events, including the `occurredAt + id` tie-breaker for events sharing the same timestamp.
+- Reconnect from the opaque `Last-Event-ID` cursor without replaying the prior event.
+- Expired-cursor `snapshot.required` recovery using the newest unexpired, published event for that user.
+- Two independent Express server instances polling the same committed PostgreSQL outbox row and observing the same event.
+
+This complements PR #39's 24-client in-process HTTP regression, which uses a deterministic fake database. It does not replace the still-required hosted multi-instance, long-duration soak, production network/proxy validation or approved-provider E2E. Exact-head workspace CI, CodeQL and Gitleaks are pending for the new branch; no test pass is claimed until those workflows finish.
