@@ -169,6 +169,12 @@ async function cleanup(
   eventIds: string[],
   userIds: string[],
 ): Promise<void> {
+  // The database enforces replay retention even in tests. Expire only these
+  // synthetic fixtures first, then remove them so local DATABASE_URL runs stay tidy.
+  await database.outboxEvent.updateMany({
+    where: { id: { in: eventIds } },
+    data: { expiresAt: new Date(Date.now() - 1_000) },
+  });
   await database.outboxEvent.deleteMany({ where: { id: { in: eventIds } } });
   await database.userProfile.deleteMany({ where: { userId: { in: userIds } } });
   await database.userPreference.deleteMany({ where: { userId: { in: userIds } } });
