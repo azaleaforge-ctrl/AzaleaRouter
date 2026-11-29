@@ -35,18 +35,34 @@ function decimalString(value: { toString(): string } | string): string {
   return typeof value === "string" ? value : value.toString();
 }
 
+function hasDatabaseErrorCode(
+  error: unknown,
+  prismaCode: string,
+  postgresCode: string,
+  seen = new Set<object>(),
+): boolean {
+  if (error === null || typeof error !== "object" || seen.has(error)) return false;
+  seen.add(error);
+  const record = error as Record<string, unknown>;
+  if ([record.code, record.originalCode].some((code) => String(code ?? "") === prismaCode || String(code ?? "") === postgresCode)) {
+    return true;
+  }
+  if (record.meta !== null && typeof record.meta === "object") {
+    const meta = record.meta as Record<string, unknown>;
+    if ([meta.code, meta.originalCode].some((code) => String(code ?? "") === postgresCode)) return true;
+  }
+  return hasDatabaseErrorCode(record.cause, prismaCode, postgresCode, seen);
+}
+
 function isSerializationConflict(error: unknown): boolean {
-  return error !== null
-    && typeof error === "object"
-    && "code" in error
-    && String((error as { code?: unknown }).code) === "P2034";
+  // Prisma's pg driver adapter can wrap SQLSTATE 40001 in
+  // DriverAdapterError.cause.originalCode instead of exposing P2034 directly.
+  return hasDatabaseErrorCode(error, "P2034", "40001");
 }
 
 function isUniqueConstraintConflict(error: unknown): boolean {
-  return error !== null
-    && typeof error === "object"
-    && "code" in error
-    && String((error as { code?: unknown }).code) === "P2002";
+  // Preserve idempotency race recovery when the adapter exposes SQLSTATE 23505.
+  return hasDatabaseErrorCode(error, "P2002", "23505");
 }
 
 /**
