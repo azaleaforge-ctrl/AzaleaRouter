@@ -37,7 +37,7 @@ export class OpenRouterCatalogClient {
   private readonly pageSize: number;
 
   constructor(private readonly options: OpenRouterCatalogClientOptions) {
-    this.baseUrl = (options.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+    this.baseUrl = trimTrailingSlashes(options.baseUrl ?? "https://openrouter.ai/api/v1");
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.pageSize = Math.min(Math.max(options.pageSize ?? 500, 1), 1000);
