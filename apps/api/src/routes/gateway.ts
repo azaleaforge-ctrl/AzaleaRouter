@@ -269,12 +269,16 @@ export function createGatewayRouter(options: GatewayRouterOptions): Router {
       }
     });
 
+    const provider = options.provider;
+    if (!provider) {
+      throw new HttpError(503, "GATEWAY_DISABLED", "The AI gateway provider adapter is not configured.");
+    }
     const startedAt = Date.now();
     let upstream: Response;
     try {
       upstream = input.stream
-        ? await options.provider.stream(providerInput, controller.signal)
-        : await options.provider.complete(providerInput, controller.signal);
+        ? await provider.stream(providerInput, controller.signal)
+        : await provider.complete(providerInput, controller.signal);
     } catch {
       // A transport error can happen after the provider accepted the request.
       // Keep the reservation pending for reconciliation rather than refunding a
