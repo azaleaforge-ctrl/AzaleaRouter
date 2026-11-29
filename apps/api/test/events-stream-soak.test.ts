@@ -229,7 +229,10 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
       assert.ok(response.body, "SSE response must expose a readable body.");
       const reader = response.body.getReader();
       const nextFrame = createFrameReader(reader);
-      const initialFrames = await readEventFrames(nextFrame, INITIAL_EVENT_COUNT);
+      const [firstFrame] = await readEventFrames(nextFrame, 1);
+      const firstEventLatencyMs = Date.now() - startedAt;
+      const remainingFrames = await readEventFrames(nextFrame, INITIAL_EVENT_COUNT - 1);
+      const initialFrames = [firstFrame!, ...remainingFrames];
       assert.deepEqual(initialFrames.map((frame) => eventData(frame).id), events.map((event) => event.id));
       await readHeartbeats(nextFrame, HEARTBEATS_TO_OBSERVE);
 
@@ -237,7 +240,7 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
         controller,
         lastEventId: cursorId(initialFrames.at(-1)!),
         reader,
-        firstEventLatencyMs: Date.now() - startedAt,
+        firstEventLatencyMs,
       };
     }));
 
