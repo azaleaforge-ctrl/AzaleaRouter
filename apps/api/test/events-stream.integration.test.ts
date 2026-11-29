@@ -230,7 +230,7 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
     assert.equal(firstEvent.event.id, eventIds[1]);
     assert.equal(firstEvent.event.type, "usage.request.settled");
     assert.deepEqual(firstEvent.event.payload, { status: "settled", amount_idr: "125000" });
-    await assert.rejects(readEvent(firstFrames, 150), /Timed out after \\d+ms waiting for an SSE frame/);
+    await assert.rejects(readEvent(firstFrames, 150), /Timed out after \d+ms waiting for an SSE frame/);
     await firstReader.cancel().catch(() => {});
     firstController.abort();
 
