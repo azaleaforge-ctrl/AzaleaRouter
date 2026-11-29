@@ -5,6 +5,12 @@ import {
   type OpenRouterModel,
 } from "./schemas.js";
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 export class CatalogSourceError extends Error {
   constructor(
     public readonly code: string,
@@ -31,7 +37,7 @@ export class OpenRouterCatalogClient {
   private readonly pageSize: number;
 
   constructor(private readonly options: OpenRouterCatalogClientOptions) {
-    this.baseUrl = (options.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+    this.baseUrl = trimTrailingSlashes(options.baseUrl ?? "https://openrouter.ai/api/v1");
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.pageSize = Math.min(Math.max(options.pageSize ?? 500, 1), 1000);
