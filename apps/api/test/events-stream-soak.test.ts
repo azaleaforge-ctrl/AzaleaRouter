@@ -21,9 +21,7 @@ interface TestEvent {
 }
 
 interface ClientConnection {
-  controller: AbortController;
   lastEventId: string;
-  reader: ReadableStreamDefaultReader<Uint8Array>;
   firstEventLatencyMs: number;
 }
 
@@ -215,33 +213,33 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
   };
 
   const { server, url } = await startEventServer(database);
-  const initialControllers: AbortController[] = [];
-  const reconnectControllers: AbortController[] = [];
-
   try {
     const clients = await Promise.all(Array.from({ length: CLIENT_COUNT }, async (): Promise<ClientConnection> => {
       const controller = new AbortController();
-      initialControllers.push(controller);
-      const startedAt = Date.now();
-      const response = await fetch(url, { signal: controller.signal });
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
-      assert.ok(response.body, "SSE response must expose a readable body.");
-      const reader = response.body.getReader();
-      const nextFrame = createFrameReader(reader);
-      const [firstFrame] = await readEventFrames(nextFrame, 1);
-      const firstEventLatencyMs = Date.now() - startedAt;
-      const remainingFrames = await readEventFrames(nextFrame, INITIAL_EVENT_COUNT - 1);
-      const initialFrames = [firstFrame!, ...remainingFrames];
-      assert.deepEqual(initialFrames.map((frame) => eventData(frame).id), events.map((event) => event.id));
-      await readHeartbeats(nextFrame, HEARTBEATS_TO_OBSERVE);
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      try {
+        const startedAt = Date.now();
+        const response = await fetch(url, { signal: controller.signal });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
+        assert.ok(response.body, "SSE response must expose a readable body.");
+        reader = response.body.getReader();
+        const nextFrame = createFrameReader(reader);
+        const [firstFrame] = await readEventFrames(nextFrame, 1);
+        const firstEventLatencyMs = Date.now() - startedAt;
+        const remainingFrames = await readEventFrames(nextFrame, INITIAL_EVENT_COUNT - 1);
+        const initialFrames = [firstFrame!, ...remainingFrames];
+        assert.deepEqual(initialFrames.map((frame) => eventData(frame).id), events.map((event) => event.id));
+        await readHeartbeats(nextFrame, HEARTBEATS_TO_OBSERVE);
 
-      return {
-        controller,
-        lastEventId: cursorId(initialFrames.at(-1)!),
-        reader,
-        firstEventLatencyMs,
-      };
+        return {
+          lastEventId: cursorId(initialFrames[initialFrames.length - 1]!),
+          firstEventLatencyMs,
+        };
+      } finally {
+        controller.abort();
+        if (reader) await reader.cancel().catch(() => {});
+      }
     }));
 
     assert.ok(peakConcurrentQueries > 1, "Concurrent clients should overlap outbox reads.");
@@ -250,11 +248,6 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
       initialP95 < LATENCY_BUDGET_MS,
       `Initial SSE event p95 was ${initialP95}ms; expected less than ${LATENCY_BUDGET_MS}ms.`,
     );
-
-    for (const client of clients) {
-      client.controller.abort();
-      await client.reader.cancel().catch(() => {});
-    }
 
     const reconnectEvent: TestEvent = {
       id: eventId(INITIAL_EVENT_COUNT + 1),
@@ -267,32 +260,32 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
 
     const reconnectLatencies = await Promise.all(clients.map(async (client) => {
       const controller = new AbortController();
-      reconnectControllers.push(controller);
-      const startedAt = Date.now();
-      const response = await fetch(url, {
-        headers: { "last-event-id": client.lastEventId },
-        signal: controller.signal,
-      });
-      assert.equal(response.status, 200);
-      assert.ok(response.body);
-      const reader = response.body.getReader();
-      const nextFrame = createFrameReader(reader);
-      const [frame] = await readEventFrames(nextFrame, 1);
-      assert.equal(eventData(frame!).id, reconnectEvent.id);
-      return { controller, reader, latencyMs: Date.now() - startedAt };
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      try {
+        const startedAt = Date.now();
+        const response = await fetch(url, {
+          headers: { "last-event-id": client.lastEventId },
+          signal: controller.signal,
+        });
+        assert.equal(response.status, 200);
+        assert.ok(response.body);
+        reader = response.body.getReader();
+        const nextFrame = createFrameReader(reader);
+        const [frame] = await readEventFrames(nextFrame, 1);
+        assert.equal(eventData(frame!).id, reconnectEvent.id);
+        return Date.now() - startedAt;
+      } finally {
+        controller.abort();
+        if (reader) await reader.cancel().catch(() => {});
+      }
     }));
 
-    const reconnectP95 = percentile95(reconnectLatencies.map((result) => result.latencyMs));
+    const reconnectP95 = percentile95(reconnectLatencies);
     assert.ok(
       reconnectP95 < LATENCY_BUDGET_MS,
       `Reconnect event p95 was ${reconnectP95}ms; expected less than ${LATENCY_BUDGET_MS}ms.`,
     );
-    for (const result of reconnectLatencies) {
-      result.controller.abort();
-      await result.reader.cancel().catch(() => {});
-    }
   } finally {
-    for (const controller of [...initialControllers, ...reconnectControllers]) controller.abort();
     await stop(server);
   }
 });
