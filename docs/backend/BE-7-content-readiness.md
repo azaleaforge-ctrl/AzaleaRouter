@@ -38,3 +38,11 @@
 - Confirm message-generation and billing integration before claiming the full chat workflow.
 
 **Merge gate:** no PR is merged until BE-0 through BE-9 are complete, verified and audited.
+
+## File upload runtime validation follow-up — 29 November 2026
+
+PR #44 adds service-layer runtime validation in addition to the Express raw-body boundary. `FileService.upload` now requires an actual Node.js Buffer, UUID-shaped owner/conversation IDs, a string MIME type bounded to 255 characters and a string original filename bounded to 1,024 characters before byte inspection, storage or scanning. Invalid metadata maps to HTTP 400. Unit tests prove non-Buffer bodies and malformed/oversized metadata are rejected before storage or scanner access.
+
+Exact-head workspace CI [#46227234875](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227234875), CodeQL PR analysis [#46227234964](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227234964), CodeQL branch analysis [#46227213903](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227213903) and Gitleaks [#46227234922](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227234922) passed on head `478f64726465b41b78cf11f513f835eb0d4bf32d`. The API suite reported 72 passed, 0 failed, 0 skipped; worker suite 15 passed, 0 failed, 0 skipped. CodeQL's 3 file-service type-confusion findings are absent; 8 custom-rate-limit findings and 1 frontend identity-replacement finding remain open.
+
+This does not approve production object storage, a storage region/encryption policy, malware scanner, retention/deletion policy or model forwarding. The unconfigured scanner remains fail-closed and unknown files remain quarantined. D-06 and D-10 remain OPEN.
