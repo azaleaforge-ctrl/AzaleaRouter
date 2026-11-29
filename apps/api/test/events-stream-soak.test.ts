@@ -77,6 +77,9 @@ async function startEventServer(
 async function stop(server: Server): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
+    // A test client that fails mid-assertion must not leave an SSE socket open
+    // and stall the entire API test process.
+    server.closeAllConnections();
   });
 }
 
@@ -160,7 +163,9 @@ function percentile95(values: number[]): number {
   return sorted[Math.ceil(sorted.length * 0.95) - 1]!;
 }
 
-test("SSE sustains concurrent clients, emits heartbeats, and replays only events after reconnect", async () => {
+test("SSE sustains concurrent clients, emits heartbeats, and replays only events after reconnect", {
+  timeout: 15_000,
+}, async () => {
   const events = createEvents(INITIAL_EVENT_COUNT, new Date(Date.now() - 5_000));
   let activeQueries = 0;
   let peakConcurrentQueries = 0;
