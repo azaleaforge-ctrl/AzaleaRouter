@@ -12,7 +12,9 @@ const databaseUrl = process.env.DATABASE_URL;
 type EventFrame = {
   id: string;
   type: string;
-  payload: Record<string, unknown>;
+  payload?: Record<string, unknown>;
+  reason?: string;
+  occurred_at?: string;
 };
 
 function encodeCursor(occurredAt: Date, id: string): string {
@@ -266,8 +268,8 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
     const expiredReader = expiredResponse.body.getReader();
     const recovery = await readEvent(createFrameReader(expiredReader));
     assert.equal(recovery.event.type, "snapshot.required");
-    assert.equal(recovery.event.payload.reason, "cursor_expired");
-    assert.equal(recovery.event.payload.occurred_at, nextTime.toISOString());
+    assert.equal(recovery.event.reason, "cursor_expired");
+    assert.equal(recovery.event.occurred_at, nextTime.toISOString());
     await expiredReader.cancel().catch(() => {});
     expiredController.abort();
   } finally {
