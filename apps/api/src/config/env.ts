@@ -140,6 +140,9 @@ if (value.FILE_UPLOAD_ENABLED) {
 }
 
 if (value.GATEWAY_ENABLED) {
+  if (!value.AUTH_RATE_LIMIT_HASH_KEY) {
+    throw new Error("Gateway activation requires AUTH_RATE_LIMIT_HASH_KEY for persistent pre-authentication rate limiting.");
+  }
   if (!value.UPSTREAM_PROVIDER_APPROVED || !value.UPSTREAM_COMMERCIAL_APPROVAL_REFERENCE) {
     throw new Error("Gateway activation requires documented upstream commercial approval.");
   }
