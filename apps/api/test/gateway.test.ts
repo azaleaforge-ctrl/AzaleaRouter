@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
 import { createApp } from "../src/app.js";
+import { HttpError } from "../src/lib/http-error.js";
 import { createGatewayRouter } from "../src/routes/gateway.js";
 
 async function startGateway(gatewayOptions: Parameters<typeof createGatewayRouter>[0]): Promise<{ server: Server; url: string }> {
@@ -56,6 +57,7 @@ function options(overrides: Partial<Parameters<typeof createGatewayRouter>[0]> =
   return {
     database,
     apiKeys,
+    preAuthRateLimiter: { consume: async () => {} } as never,
     usage,
     enabled: false,
     upstreamApproved: false,
@@ -102,7 +104,15 @@ test("gateway remains closed until upstream approval and usage settlement are ac
 
 test("gateway rejects requests without AZL authentication before any provider lookup", async () => {
   let modelLookups = 0;
-  const opts = options();
+  const opts = options({
+    enabled: true,
+    upstreamApproved: true,
+    settlementReady: true,
+    provider: {
+      complete: async () => new Response("{}"),
+      stream: async () => new Response("data: [DONE]\\n\\n"),
+    },
+  });
   (opts.database as { catalogModel: { findFirst: () => Promise<unknown> } }).catalogModel.findFirst = async () => {
     modelLookups += 1;
     return null;
@@ -121,6 +131,68 @@ test("gateway rejects requests without AZL authentication before any provider lo
   }
 });
 
+
+test("gateway enforces a per-IP pre-auth limit before API-key authentication", async () => {
+  const calls: string[] = [];
+  let rateLimitIdentity = "";
+  const opts = options({
+    enabled: true,
+    upstreamApproved: true,
+    settlementReady: true,
+    provider: {
+      complete: async () => new Response("{}"),
+      stream: async () => new Response("data: [DONE]\\n\\n"),
+    },
+    preAuthRateLimiter: {
+      consume: async (scope: string, identity: string) => {
+        calls.push("rate-limit");
+        assert.equal(scope, "gateway-auth");
+        rateLimitIdentity = identity;
+        throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many authentication attempts. Try again later.");
+      },
+    } as never,
+  });
+  (opts.apiKeys as unknown as { authenticate: () => Promise<never> }).authenticate = async () => {
+    calls.push("authenticate");
+    throw new Error("API-key authentication must not run after pre-auth rate-limit rejection.");
+  };
+  const { server, url } = await startGateway(opts);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer AZL-${"a".repeat(43)}`,
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.77",
+      },
+      body: JSON.stringify(requestBody),
+    });
+    assert.equal(response.status, 429);
+    const body = await response.json() as { error: { code: string } };
+    assert.equal(body.error.code, "AUTH_RATE_LIMITED");
+    assert.deepEqual(calls, ["rate-limit"]);
+    assert.ok(rateLimitIdentity.length > 0);
+    assert.notEqual(rateLimitIdentity, "203.0.113.77");
+  } finally {
+    await stop(server);
+  }
+});
+
+test("gateway refuses ready configuration without a persistent pre-auth limiter", () => {
+  assert.throws(
+    () => createGatewayRouter(options({
+      enabled: true,
+      upstreamApproved: true,
+      settlementReady: true,
+      provider: {
+        complete: async () => new Response("{}"),
+        stream: async () => new Response("data: [DONE]\\n\\n"),
+      },
+      preAuthRateLimiter: undefined,
+    })),
+    /persistent pre-authentication IP rate limiter/,
+  );
+});
 
 test("gateway rejects rate-limited API keys before catalog lookup", async () => {
   const order: string[] = [];

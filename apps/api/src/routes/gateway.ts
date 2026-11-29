@@ -1,7 +1,8 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { DatabaseClient } from "@azalea-router/database";
 import type { UsageService, UsageStartResult } from "@azalea-router/billing";
 import type { ApiKeyService } from "../auth/api-key-service.js";
+import type { AuthRateLimiter } from "../auth/auth-rate-limiter.js";
 import { createApiKeyAuthentication } from "../middleware/api-key-authentication.js";
 import { HttpError } from "../lib/http-error.js";
 import type { GatewayCompletionInput, GatewayProviderAdapter } from "../gateway/provider-adapter.js";
@@ -110,6 +111,7 @@ function readSseUsageLine(line: string): { usage: ProviderUsage | null; requestI
 export interface GatewayRouterOptions {
   database: DatabaseClient;
   apiKeys: ApiKeyService;
+  preAuthRateLimiter?: AuthRateLimiter;
   usage: UsageService;
   provider?: GatewayProviderAdapter;
   enabled: boolean;
@@ -120,19 +122,40 @@ export interface GatewayRouterOptions {
 export function createGatewayRouter(options: GatewayRouterOptions): Router {
   const router = Router();
   const authenticate = createApiKeyAuthentication(options.apiKeys);
-
-  router.post("/chat/completions", authenticate, async (req, res) => {
-    const key = req.apiKey!;
-    if (!key.scopes.includes("chat:completions")) {
-      throw new HttpError(403, "API_KEY_SCOPE_FORBIDDEN", "This API key does not have chat completion permission.");
-    }
-
+  const gatewayReady: RequestHandler = (_req, _res, next) => {
     if (!options.enabled || !options.upstreamApproved || !options.settlementReady || !options.provider) {
-      throw new HttpError(
+      next(new HttpError(
         503,
         "GATEWAY_DISABLED",
         "The AI gateway is not enabled. Upstream commercial approval and usage settlement are required.",
-      );
+      ));
+      return;
+    }
+    next();
+  };
+  const preAuthRateLimit: RequestHandler = async (req, _res, next) => {
+    if (!options.preAuthRateLimiter) {
+      next(new HttpError(503, "GATEWAY_DISABLED", "Gateway authentication rate limiting is not configured."));
+      return;
+    }
+    try {
+      // Use the socket peer only. Forwarded headers are not trusted until the
+      // deployment's reverse-proxy topology is explicitly configured.
+      await options.preAuthRateLimiter.consume("gateway-auth", req.socket.remoteAddress ?? "unknown");
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  if (options.enabled && options.upstreamApproved && options.settlementReady && options.provider && !options.preAuthRateLimiter) {
+    throw new Error("Gateway activation requires a persistent pre-authentication IP rate limiter.");
+  }
+
+  router.post("/chat/completions", gatewayReady, preAuthRateLimit, authenticate, async (req, res) => {
+    const key = req.apiKey!;
+    if (!key.scopes.includes("chat:completions")) {
+      throw new HttpError(403, "API_KEY_SCOPE_FORBIDDEN", "This API key does not have chat completion permission.");
     }
 
     const input = chatCompletionSchema.parse(req.body);
@@ -246,12 +269,16 @@ export function createGatewayRouter(options: GatewayRouterOptions): Router {
       }
     });
 
+    const provider = options.provider;
+    if (!provider) {
+      throw new HttpError(503, "GATEWAY_DISABLED", "The AI gateway provider adapter is not configured.");
+    }
     const startedAt = Date.now();
     let upstream: Response;
     try {
       upstream = input.stream
-        ? await options.provider.stream(providerInput, controller.signal)
-        : await options.provider.complete(providerInput, controller.signal);
+        ? await provider.stream(providerInput, controller.signal)
+        : await provider.complete(providerInput, controller.signal);
     } catch {
       // A transport error can happen after the provider accepted the request.
       // Keep the reservation pending for reconciliation rather than refunding a

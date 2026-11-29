@@ -140,6 +140,12 @@ if (value.FILE_UPLOAD_ENABLED) {
 }
 
 if (value.GATEWAY_ENABLED) {
+  if (!value.DATABASE_URL || !value.API_KEY_HASH_PEPPER) {
+    throw new Error("Gateway activation requires DATABASE_URL and API_KEY_HASH_PEPPER.");
+  }
+  if (!value.AUTH_RATE_LIMIT_HASH_KEY) {
+    throw new Error("Gateway activation requires AUTH_RATE_LIMIT_HASH_KEY for persistent pre-authentication rate limiting.");
+  }
   if (!value.UPSTREAM_PROVIDER_APPROVED || !value.UPSTREAM_COMMERCIAL_APPROVAL_REFERENCE) {
     throw new Error("Gateway activation requires documented upstream commercial approval.");
   }
