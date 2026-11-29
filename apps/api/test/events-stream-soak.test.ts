@@ -133,7 +133,7 @@ async function readEventFrames(
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) throw new Error("Timed out waiting for the expected SSE event frames.");
     const frame = await nextFrame(remainingMs);
-    if (frame.split("\\n").some((line) => line.startsWith("event: "))) result.push(frame);
+    if (frame.split(/\r?\n/).some((line) => line.startsWith("event: "))) result.push(frame);
   }
   return result;
 }
