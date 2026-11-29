@@ -5,13 +5,13 @@
 
 ## Scanner evidence
 
-CodeQL run [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on the PR #39 documentation-inclusive head reported:
+CodeQL run [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and the latest PR #41 CodeQL run [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on code/test head `c33c2ac41340139aaae08b8d93e726068e57a951` report the same findings:
 
 - Seven `js/missing-rate-limiting` route sinks in `apps/api/src/routes/auth.ts`: lines 116, 196, 221, 255, 263, 274 and 314.
 - One `js/missing-rate-limiting` sink at the gateway route registration in `apps/api/src/routes/gateway.ts:124`.
 - One separate frontend `js/identity-replacement` result at `src/components/user/playground.tsx:68`, outside this backend PR.
 
-The query does not model the application's PostgreSQL/HMAC-backed custom limiter. The seven auth-route findings have explicit runtime controls; the gateway finding exposed a real pre-authentication gap and is being remediated in PR #41. All findings remain visible in SARIF; none has been dismissed or suppressed.
+The query does not model the application's PostgreSQL/HMAC-backed custom limiter. The seven auth-route findings have explicit runtime controls; the gateway finding exposed a real pre-authentication gap and is now covered by PR #41's pre-auth middleware and tests. The latest CodeQL run still reports eight backend sinks (seven auth routes plus the gateway route) and one separate frontend finding. GitHub Advanced Security left an unresolved bot review thread on PR #41 at `apps/api/src/routes/gateway.ts:155` (comment ID `4730020503`); a control-evidence reply was posted, but the thread and alert remain open for independent review. All findings remain visible in SARIF; none has been dismissed or suppressed.
 
 ## Auth route control map
 
@@ -47,11 +47,13 @@ PR #41 adds:
 
 After successful API-key authentication, `UsageService.preflight()` still locks the API-key row, revalidates owner/status/expiry, increments the persistent per-key RPM window, and checks active concurrency leases before catalog lookup. `UsageService.begin()` repeats the authoritative concurrency check inside the reservation transaction.
 
-PR #41 test evidence being added:
+PR #41 exact-head test evidence — code/test head `c33c2ac41340139aaae08b8d93e726068e57a951`:
 
 - Gateway HTTP test verifies the pre-auth limiter rejects before API-key authentication and that a spoofed `X-Forwarded-For` value is not trusted.
-- Gateway construction test verifies ready configuration fails closed without a persistent pre-auth limiter.
-- DATABASE_URL-gated PostgreSQL integration test sends 12 concurrent attempts to a 3-hit window, expects exactly 3 accepted and 9 rejected, verifies the stored HMAC digest does not contain the raw identity, and verifies the next fixed window starts with a fresh count.
+- Gateway construction test verifies ready configuration fails closed without a persistent pre-auth limiter; the readiness guard returns 503 before auth when the gateway is not enabled/approved/settled.
+- DATABASE_URL-gated PostgreSQL integration test executed (not skipped): 12 concurrent attempts to a 3-hit window produced exactly 3 accepted and 9 rejected, the persisted HMAC digest contained no raw identity, and the next fixed window started with a fresh count. The test passed in 453.6 ms.
+- Exact-head workspace CI [#46225032750](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032750), CodeQL [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) and Gitleaks [#46225032842](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032842) passed on the code/test head. The API suite reported 68 tests, 0 failures and 0 skipped. Workspace CI also passed frozen-lockfile installation, moderate/high/critical dependency audit, lint, typecheck, build, database schema/migrations, frontend, catalog, billing, OpenAPI and worker checks.
+- CodeQL workflow success means analysis/SARIF upload completed; it is not a zero-findings result or independent security approval.
 
 Existing gateway evidence:
 
