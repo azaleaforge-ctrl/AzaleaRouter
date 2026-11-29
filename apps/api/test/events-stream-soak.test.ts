@@ -129,7 +129,7 @@ async function readEventFrames(
   const result: string[] = [];
   while (result.length < count) {
     const frame = await nextFrame();
-    if (frame.startsWith("event: ")) result.push(frame);
+    if (frame.split("\n").some((line) => line.startsWith("event: "))) result.push(frame);
   }
   return result;
 }
