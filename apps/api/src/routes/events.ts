@@ -61,8 +61,11 @@ export function createEventStreamRouter(options: EventStreamOptions): Router {
 
   router.get("/events", requireActiveAccount(), async (req, res) => {
     const headerCursor = req.header("last-event-id")?.trim();
+    // Capture the replay cutoff once per connection. Recomputing Date.now()
+    // inside poll() made a no-header cursor stale by the time the first poll ran.
+    const replayCutoffAt = Date.now() - replayWindowMs;
     let cursor: EventCursor = {
-      occurredAt: new Date(Date.now() - replayWindowMs),
+      occurredAt: new Date(replayCutoffAt),
       id: "00000000-0000-0000-0000-000000000000",
     };
     if (headerCursor) {
@@ -146,7 +149,7 @@ export function createEventStreamRouter(options: EventStreamOptions): Router {
       if (closed || polling) return;
       polling = true;
       try {
-        if (cursor.occurredAt.getTime() < Date.now() - replayWindowMs) {
+        if (cursor.occurredAt.getTime() < replayCutoffAt) {
           await snapshotRequired("cursor_expired");
           return;
         }
