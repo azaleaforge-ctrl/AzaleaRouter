@@ -10,7 +10,7 @@ import { requestIdMiddleware } from "../src/middleware/request-id.js";
 const databaseUrl = process.env.DATABASE_URL;
 
 type EventFrame = {
-  id: string;
+  id?: string;
   type: string;
   payload?: Record<string, unknown>;
   reason?: string;
@@ -184,11 +184,8 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
   const suffix = randomUUID();
   const user = await createUser(database, `${suffix}-a`);
   const otherUser = await createUser(database, `${suffix}-b`);
-  const eventIds = [
-    "00000000-0000-4000-8000-000000000001",
-    "00000000-0000-4000-8000-000000000002",
-    "00000000-0000-4000-8000-000000000003",
-  ];
+  const uuidPrefix = randomUUID().split("-").slice(0, 4).join("-");
+  const eventIds = [1, 2, 3].map((sequence) => `${uuidPrefix}-${sequence.toString(16).padStart(12, "0")}`);
   const sharedTime = new Date(Date.now() - 2_000);
   let server: Server | undefined;
 
@@ -231,6 +228,7 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
 
     const nextTime = new Date(Date.now());
     const nextId = randomUUID();
+    eventIds.push(nextId);
     await createOutboxEvent(database, {
       id: nextId,
       userId: user.id,
@@ -274,10 +272,7 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
     expiredController.abort();
   } finally {
     if (server) await stopServer(server);
-    await cleanup(database, [...eventIds, ...(await database.outboxEvent.findMany({
-      where: { aggregateId: `sse-${suffix}-a3` },
-      select: { id: true },
-    })).map((event) => event.id)], [user.id, otherUser.id]);
+    await cleanup(database, eventIds, [user.id, otherUser.id]);
     await database.$disconnect();
   }
 });
