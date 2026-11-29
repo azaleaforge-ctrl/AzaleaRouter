@@ -243,7 +243,7 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
         };
       } finally {
         controller.abort();
-        if (reader) await reader.cancel().catch(() => {});
+        if (reader) reader.releaseLock();
       }
     }));
 
