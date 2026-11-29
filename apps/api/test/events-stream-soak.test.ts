@@ -183,15 +183,20 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
           await new Promise((resolve) => setTimeout(resolve, 5));
           const args = value as {
             where: {
-              OR: [
-                { occurredAt: { gt: Date } },
-                { occurredAt: Date; id: { gt: string } },
+              AND: [
+                unknown,
+                {
+                  OR: [
+                    { occurredAt: { gt: Date } },
+                    { occurredAt: Date; id: { gt: string } },
+                  ];
+                },
               ];
             };
             take: number;
           };
-          const timeLowerBound = args.where.OR[0].occurredAt.gt;
-          const tieBreaker = args.where.OR[1];
+          const timeLowerBound = args.where.AND[1].OR[0].occurredAt.gt;
+          const tieBreaker = args.where.AND[1].OR[1];
           return events
             .filter((event) =>
               event.occurredAt.getTime() > timeLowerBound.getTime() ||
