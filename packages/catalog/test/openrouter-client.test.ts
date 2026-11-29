@@ -82,3 +82,19 @@ test("sanitizes upstream authentication and service errors", async () => {
       !error.message.includes("sensitive"),
   );
 });
+
+test("normalizes long trailing-slash base URLs without a backtracking regex", async () => {
+  let capturedUrl = "";
+  const client = new OpenRouterCatalogClient({
+    apiKey: "catalog-metadata-test-key",
+    baseUrl: `https://catalog.example.test/api/v1${"/".repeat(50_000)}`,
+    fetchImpl: async (input) => {
+      capturedUrl = String(input);
+      return jsonResponse({ data: [] });
+    },
+  });
+
+  const models = await client.listChatModels();
+  assert.equal(models.length, 0);
+  assert.equal(new URL(capturedUrl).pathname, "/api/v1/models");
+});
