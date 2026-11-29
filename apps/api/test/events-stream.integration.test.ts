@@ -219,10 +219,12 @@ test("PostgreSQL SSE replay is user-scoped, ordered, resumable and recovers expi
     assert.equal(firstResponse.status, 200);
     assert.ok(firstResponse.body);
     const firstReader = firstResponse.body.getReader();
-    const firstEvent = await readEvent(createFrameReader(firstReader));
+    const firstFrames = createFrameReader(firstReader);
+    const firstEvent = await readEvent(firstFrames);
     assert.equal(firstEvent.event.id, eventIds[1]);
     assert.equal(firstEvent.event.type, "usage.request.settled");
     assert.deepEqual(firstEvent.event.payload, { status: "settled", amount_idr: "125000" });
+    await assert.rejects(readEvent(firstFrames, 150), /Timed out after 150ms/);
     await firstReader.cancel().catch(() => {});
     firstController.abort();
 
@@ -293,8 +295,9 @@ test("two independent Express instances observe the same committed PostgreSQL ou
 
   try {
     const first = await startServer(database, user.id);
+    servers.push(first.server);
     const second = await startServer(database, user.id);
-    servers.push(first.server, second.server);
+    servers.push(second.server);
 
     const [firstResponse, secondResponse] = await Promise.all([
       fetch(first.url, { signal: (controllers[0] = new AbortController()).signal }),
