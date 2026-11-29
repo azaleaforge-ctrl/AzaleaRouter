@@ -224,7 +224,9 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
         const startedAt = Date.now();
-        const response = await fetch(url, { signal: controller.signal });
+        const response = await fetch(url, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        });
         assert.equal(response.status, 200);
         assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
         assert.ok(response.body, "SSE response must expose a readable body.");
@@ -243,7 +245,7 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
         };
       } finally {
         controller.abort();
-        if (reader) reader.releaseLock();
+        if (reader) void reader.cancel().catch(() => {});
       }
     }));
 
@@ -270,7 +272,7 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
         const startedAt = Date.now();
         const response = await fetch(url, {
           headers: { "last-event-id": client.lastEventId },
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
         });
         assert.equal(response.status, 200);
         assert.ok(response.body);
