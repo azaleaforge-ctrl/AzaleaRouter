@@ -177,10 +177,20 @@ async function start(): Promise<void> {
     } : {}),
   }) : undefined;
 
+  // Limit unauthenticated gateway attempts by socket peer before any API-key hash lookup.
+  // The per-key RPM/concurrency checks remain authoritative after successful authentication.
+  const gatewayPreAuthRateLimiter = database && env.AUTH_RATE_LIMIT_HASH_KEY
+    ? new AuthRateLimiter(database, {
+        hashKey: env.AUTH_RATE_LIMIT_HASH_KEY,
+        windowSeconds: 60,
+        maximumHits: 600,
+      })
+    : undefined;
   const gatewayRouter = database && apiKeyService && usage
     ? createGatewayRouter({
         database,
         apiKeys: apiKeyService,
+        ...(gatewayPreAuthRateLimiter ? { preAuthRateLimiter: gatewayPreAuthRateLimiter } : {}),
         enabled: env.GATEWAY_ENABLED,
         upstreamApproved: env.UPSTREAM_PROVIDER_APPROVED,
         settlementReady: env.BILLING_SETTLEMENT_ENABLED && env.USAGE_SETTLEMENT_ENABLED,
