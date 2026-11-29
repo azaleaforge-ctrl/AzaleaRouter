@@ -326,3 +326,37 @@ test("competing reservations and concurrent settlement never overdraw or post du
     await database.$disconnect();
   }
 });
+
+test("concurrent first-time wallet initialization retries serialization conflicts and creates one wallet", {
+  skip: !databaseUrl,
+}, async () => {
+  const database = createDatabaseClient(databaseUrl!);
+  await database.$connect();
+
+  try {
+    const user = await database.user.create({
+      data: {
+        authSubjectId: randomUUID(),
+        emailNormalized: `wallet-init-race-${randomUUID()}@example.test`,
+        status: "ACTIVE",
+        emailVerifiedAt: new Date(),
+        profile: { create: { displayName: "Wallet initialization race test", locale: "id-ID", timezone: "Asia/Jakarta" } },
+        preferences: { create: {} },
+      },
+    });
+    const walletService = new WalletService(database);
+    const accountCode = `wallet.user.${user.id}`;
+
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => walletService.ensureWallet(user.id)),
+    );
+
+    assert.equal(new Set(results.map((result) => result.id)).size, 1);
+    assert.ok(results.every((result) => result.status === "active" && result.currency === "IDR"));
+    assert.equal(await database.walletAccount.count({ where: { userId: user.id } }), 1);
+    assert.equal(await database.ledgerAccount.count({ where: { code: accountCode } }), 1);
+  } finally {
+    // Financial rows are intentionally retained in this disposable CI database.
+    await database.$disconnect();
+  }
+});
