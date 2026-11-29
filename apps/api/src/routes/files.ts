@@ -9,6 +9,7 @@ import "../auth/types.js";
 function mapFileError(error: unknown): HttpError {
   const code = error instanceof Error ? error.message : "";
   const mapped: Record<string, { status: number; message: string }> = {
+    FILE_INPUT_INVALID: { status: 400, message: "File upload metadata is invalid." },
     FILE_SIZE_INVALID: { status: 413, message: "File must be between 1 byte and 20 MiB." },
     FILE_TYPE_NOT_ALLOWED: { status: 415, message: "This file type is not allowed." },
     FILE_CONTENT_MISMATCH: { status: 415, message: "File contents do not match the declared MIME type." },

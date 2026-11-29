@@ -9,6 +9,7 @@ on:
       - "docs/**"
       - "feat/**"
       - "test/**"
+      - "security/**"
   workflow_dispatch:
 
 permissions:
