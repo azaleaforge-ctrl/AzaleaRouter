@@ -128,13 +128,15 @@ async function readEventFrames(
   count: number,
 ): Promise<string[]> {
   const result: string[] = [];
+  const deadline = Date.now() + 2_000;
   while (result.length < count) {
-    const frame = await nextFrame();
-    if (frame.split("\n").some((line) => line.startsWith("event: "))) result.push(frame);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new Error("Timed out waiting for the expected SSE event frames.");
+    const frame = await nextFrame(remainingMs);
+    if (frame.split("\\n").some((line) => line.startsWith("event: "))) result.push(frame);
   }
   return result;
 }
-
 async function readHeartbeats(
   nextFrame: (timeoutMs?: number) => Promise<string>,
   count: number,
@@ -181,20 +183,15 @@ test("SSE sustains concurrent clients, emits heartbeats, and replays only events
           await new Promise((resolve) => setTimeout(resolve, 5));
           const args = value as {
             where: {
-              AND: [
-                unknown,
-                {
-                  OR: [
-                    { occurredAt: { gt: Date } },
-                    { occurredAt: Date; id: { gt: string } },
-                  ];
-                },
+              OR: [
+                { occurredAt: { gt: Date } },
+                { occurredAt: Date; id: { gt: string } },
               ];
             };
             take: number;
           };
-          const timeLowerBound = args.where.AND[1].OR[0].occurredAt.gt;
-          const tieBreaker = args.where.AND[1].OR[1];
+          const timeLowerBound = args.where.OR[0].occurredAt.gt;
+          const tieBreaker = args.where.OR[1];
           return events
             .filter((event) =>
               event.occurredAt.getTime() > timeLowerBound.getTime() ||
