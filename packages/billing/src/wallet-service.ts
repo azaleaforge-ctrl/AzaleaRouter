@@ -118,7 +118,7 @@ export class WalletService {
 
   async ensureWallet(userId: string): Promise<{ id: string; status: string; currency: string }> {
     try {
-      return await this.database.$transaction(async (tx) => {
+      return await runSerializableWithRetry(() => this.database.$transaction(async (tx) => {
         const existing = await tx.walletAccount.findUnique({
           where: { userId },
           select: { id: true, status: true, currency: true },
@@ -145,12 +145,11 @@ export class WalletService {
           },
           select: { id: true, status: true, currency: true },
         });
-      }, { isolationLevel: "Serializable", timeout: 15_000 });
+      }, { isolationLevel: "Serializable", timeout: 15_000 }));
     } catch (error) {
-      const code = error && typeof error === "object" && "code" in error
-        ? String((error as { code?: unknown }).code)
-        : "";
-      if (code !== "P2002" && code !== "P2034") throw error;
+      // A serializable retry may still lose a concurrent first-wallet race.
+      // Return only the committed row, never an uncommitted account guess.
+      if (!isUniqueConstraintConflict(error) && !isSerializationConflict(error)) throw error;
       const existing = await this.database.walletAccount.findUnique({
         where: { userId },
         select: { id: true, status: true, currency: true },
