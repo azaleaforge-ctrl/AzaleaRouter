@@ -141,3 +141,11 @@ A new follow-up branch adds `apps/api/test/events-stream.integration.test.ts` us
 - Two independent Express server instances polling the same committed PostgreSQL outbox row and observing the same event.
 
 This complements PR #39's 24-client in-process HTTP regression, which uses a deterministic fake database. It does not replace the still-required hosted multi-instance, long-duration soak, production network/proxy validation or approved-provider E2E. Exact-head workspace CI, CodeQL and Gitleaks are pending for the new branch; no test pass is claimed until those workflows finish.
+
+## PostgreSQL-backed SSE integration result — 29 November 2026
+
+PR #42 head `55ecebc60d73780a3df45d490c89f566fe6a2df2` passed exact-head workspace CI [#46227016018](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227016018), CodeQL [#46227016024](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227016024) and Gitleaks [#46227016036](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46227016036). Workspace CI reported 70 API tests and 15 worker tests passing, with zero failures or skips. Both new PostgreSQL integration tests passed: user-scoped ordered replay/reconnect/expired-cursor recovery, and two independent Express instances observing the same committed outbox event.
+
+The first two CI attempts found test-only teardown and timeout-matcher defects; the outbox fixture cleanup now expires synthetic rows before deletion, respecting the database replay-retention trigger, and the timeout regex is corrected. The final exact-head run passed.
+
+This is PostgreSQL-backed integration coverage, not a hosted long-duration soak. Multi-process deployment topology, reverse-proxy/network behavior, long-duration reconnect load, alerting and approved-provider E2E remain open. CodeQL on PR #42 reported 13 findings; the catalog regex and file-service type-confusion items are addressed in stacked PRs #43 and #44. Eight rate-limit findings and one frontend identity-replacement finding remain for manual triage.
