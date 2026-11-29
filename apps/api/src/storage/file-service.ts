@@ -5,6 +5,8 @@ import type { FileScanner } from "./file-scanner.js";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const allowedMimeTypes = new Set([
   "application/pdf",
   "application/json",
@@ -73,6 +75,21 @@ export class FileService {
   ) {}
 
   async upload(input: FileUploadInput) {
+    if (
+      !input ||
+      typeof input !== "object" ||
+      !Buffer.isBuffer(input.bytes) ||
+      typeof input.userId !== "string" ||
+      !UUID_PATTERN.test(input.userId) ||
+      typeof input.originalFilename !== "string" ||
+      input.originalFilename.length > 1024 ||
+      typeof input.mimeType !== "string" ||
+      input.mimeType.length > 255 ||
+      (input.conversationId !== undefined &&
+        (typeof input.conversationId !== "string" || !UUID_PATTERN.test(input.conversationId)))
+    ) {
+      throw new Error("FILE_INPUT_INVALID");
+    }
     if (!input.bytes.length || input.bytes.length > MAX_FILE_BYTES) throw new Error("FILE_SIZE_INVALID");
     const mimeType = input.mimeType.toLowerCase().split(";")[0]!.trim();
     if (!allowedMimeTypes.has(mimeType)) throw new Error("FILE_TYPE_NOT_ALLOWED");
