@@ -12,7 +12,6 @@ const allowedOrigin = "https://web.example.test";
 const rateLimitedRoutes = [
   {
     path: "/auth/register",
-    scope: "signup",
     body: {
       email: "register@example.test",
       password: "test-password-long-enough",
@@ -23,7 +22,6 @@ const rateLimitedRoutes = [
   },
   {
     path: "/auth/login",
-    scope: "login",
     body: {
       email: "login@example.test",
       password: "test-password",
@@ -32,12 +30,10 @@ const rateLimitedRoutes = [
   },
   {
     path: "/auth/email/verify",
-    scope: "verify-email",
     body: { token_hash: "verification-token-hash" },
   },
   {
     path: "/auth/email/resend",
-    scope: "resend-verification",
     body: {
       email: "resend@example.test",
       turnstile_token: "turnstile-test-token",
@@ -45,7 +41,6 @@ const rateLimitedRoutes = [
   },
   {
     path: "/auth/password/forgot",
-    scope: "password-reset",
     body: {
       email: "reset@example.test",
       turnstile_token: "turnstile-test-token",
@@ -53,7 +48,6 @@ const rateLimitedRoutes = [
   },
   {
     path: "/auth/password/reset",
-    scope: "password-reset-verify",
     body: {
       token_hash: "recovery-token-hash",
       new_password: "new-test-password-long",
@@ -151,9 +145,74 @@ test("public auth routes enforce persistent rate limits before Turnstile, provid
       assert.equal(response.status, 429, route.path);
       const body = (await response.json()) as { error: { code: string } };
       assert.equal(body.error.code, "AUTH_RATE_LIMITED", route.path);
-      assert.deepEqual(calls, [`rate:${route.scope}`], route.path);
+      assert.deepEqual(calls, ["rate:auth:ip"], route.path);
       calls.length = 0;
     }
+  } finally {
+    await stop(server);
+  }
+});
+
+
+test("login applies a separate per-email bucket after the shared IP bucket", async () => {
+  const rateLimitCalls: Array<{ scope: string; identity: string; maximumHits: number | undefined }> = [];
+  const downstreamCalls: string[] = [];
+  const app = express();
+  app.use(requestIdMiddleware);
+  app.use(express.json());
+  app.use(
+    "/api/v1",
+    createAuthRouter({
+      database: {} as never,
+      provider: {
+        signIn: async () => {
+          downstreamCalls.push("provider");
+          throw new Error("Identity-provider work must not run after the email bucket rejects.");
+        },
+      } as never,
+      sessions: { csrfCookieName: "azlr_csrf" } as never,
+      turnstile: {
+        verify: async () => { downstreamCalls.push("turnstile"); },
+      } as never,
+      rateLimiter: {
+        consume: async (scope: string, identity: string, maximumHits?: number) => {
+          rateLimitCalls.push({ scope, identity, maximumHits });
+          if (scope === "login:email") {
+            throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many authentication attempts. Try again later.");
+          }
+        },
+      } as never,
+      termsVersion: "terms-test-v1",
+      privacyVersion: "privacy-test-v1",
+      allowedOrigins: [allowedOrigin],
+    }),
+  );
+  app.use(errorHandler);
+
+  const server = createServer(app);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Auth test server failed to bind.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { origin: allowedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "login@example.test",
+        password: "test-password",
+        turnstile_token: "turnstile-test-token",
+      }),
+    });
+    assert.equal(response.status, 429);
+    assert.deepEqual(rateLimitCalls.map(({ scope, maximumHits }) => ({ scope, maximumHits })), [
+      { scope: "auth:ip", maximumHits: 60 },
+      { scope: "login:email", maximumHits: 10 },
+    ]);
+    assert.deepEqual(downstreamCalls, []);
   } finally {
     await stop(server);
   }
