@@ -70,6 +70,16 @@ function clientAddress(request: Parameters<RequestHandler>[0]): string {
   return request.socket.remoteAddress ?? "unknown";
 }
 
+async function consumeAuthIpRateLimit(
+  rateLimiter: AuthRateLimiter,
+  request: Parameters<RequestHandler>[0],
+): Promise<void> {
+  // One shared per-peer bucket prevents email rotation and route switching from
+  // bypassing the authentication surface limit. The persistent DB bucket is
+  // authoritative across API instances.
+  await rateLimiter.consume("auth:ip", clientAddress(request), 60);
+}
+
 function publicUser(user: {
   id: string;
   emailNormalized: string;
@@ -114,12 +124,13 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/register", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = registerSchema.parse(req.body);
     if (input.terms_version !== dependencies.termsVersion || input.privacy_version !== dependencies.privacyVersion) {
       throw new HttpError(409, "CONSENT_VERSION_MISMATCH", "Terms or Privacy Policy version is not current.");
     }
 
-    await dependencies.rateLimiter.consume("signup", `${clientAddress(req)}:${input.email}`);
+    await dependencies.rateLimiter.consume("signup:email", input.email, 5);
     await dependencies.turnstile.verify(input.turnstile_token, "signup", clientAddress(req));
 
     const providerResult = await dependencies.provider.signUp(
@@ -194,8 +205,9 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/login", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = loginSchema.parse(req.body);
-    await dependencies.rateLimiter.consume("login", `${clientAddress(req)}:${input.email}`);
+    await dependencies.rateLimiter.consume("login:email", input.email, 10);
     await dependencies.turnstile.verify(input.turnstile_token, "login", clientAddress(req));
 
     const tokens = await dependencies.provider.signIn(input.email, input.password);
@@ -219,8 +231,8 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/email/verify", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = verifySchema.parse(req.body);
-    await dependencies.rateLimiter.consume("verify-email", clientAddress(req));
     const tokens = await dependencies.provider.verifyEmailToken(input.token_hash, "signup");
     const email = tokens.user.email?.trim().toLowerCase();
     if (!email || !tokens.user.email_confirmed_at && !tokens.user.confirmed_at) {
@@ -253,16 +265,18 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/email/resend", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = emailActionSchema.parse(req.body);
-    await dependencies.rateLimiter.consume("resend-verification", `${clientAddress(req)}:${input.email}`);
+    await dependencies.rateLimiter.consume("resend-verification:email", input.email, 5);
     await dependencies.turnstile.verify(input.turnstile_token, "resend_verification", clientAddress(req));
     await dependencies.provider.resendSignup(input.email);
     res.status(202).json({ accepted: true });
   });
 
   router.post("/auth/password/forgot", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = emailActionSchema.parse(req.body);
-    await dependencies.rateLimiter.consume("password-reset", `${clientAddress(req)}:${input.email}`);
+    await dependencies.rateLimiter.consume("password-reset:email", input.email, 5);
     await dependencies.turnstile.verify(input.turnstile_token, "password_reset", clientAddress(req));
     await dependencies.provider.recoverPassword(input.email, dependencies.emailRedirectTo);
     res.status(202).json({
@@ -272,8 +286,8 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/password/reset", originGuard, async (req, res) => {
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
     const input = passwordResetSchema.parse(req.body);
-    await dependencies.rateLimiter.consume("password-reset-verify", clientAddress(req));
     const tokens = await dependencies.provider.verifyEmailToken(input.token_hash, "recovery");
     const existing = await dependencies.database.user.findUnique({
       where: { authSubjectId: tokens.user.id },
@@ -312,7 +326,8 @@ export function createAuthRouter(dependencies: AuthRouterDependencies): Router {
   });
 
   router.post("/auth/logout", requireAuthenticated(), csrfGuard, async (req, res) => {
-    await dependencies.rateLimiter.consume("logout", `${req.auth!.userId}:${clientAddress(req)}`);
+    await consumeAuthIpRateLimit(dependencies.rateLimiter, req);
+    await dependencies.rateLimiter.consume("logout:user", req.auth!.userId, 30);
     await dependencies.sessions.revokeCurrent(req, res);
     res.status(204).end();
   });

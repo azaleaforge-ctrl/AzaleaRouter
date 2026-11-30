@@ -19,7 +19,10 @@ export class AuthRateLimiter {
     this.now = options.now ?? Date.now;
   }
 
-  async consume(scope: string, identity: string): Promise<void> {
+  async consume(scope: string, identity: string, maximumHits = this.options.maximumHits): Promise<void> {
+    if (!Number.isSafeInteger(maximumHits) || maximumHits < 1) {
+      throw new Error("Auth rate-limit maximumHits must be a positive safe integer.");
+    }
     const bucketHash = createHmac("sha256", this.options.hashKey)
       .update(`${scope.toLowerCase()}: ${identity.toLowerCase()}`)
       .digest("hex");
@@ -37,7 +40,7 @@ export class AuthRateLimiter {
       RETURNING "hit_count"
     `;
 
-    if (!rows[0] || Number(rows[0].hit_count) > this.options.maximumHits) {
+    if (!rows[0] || Number(rows[0].hit_count) > maximumHits) {
       throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many authentication attempts. Try again later.");
     }
   }

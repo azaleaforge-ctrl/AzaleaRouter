@@ -1,37 +1,45 @@
 # BE-8 — CodeQL rate-limit manual triage
 
-**Verified:** 29 November 2026  
+**Verified:** 30 November 2026  
 **Scope:** Backend rate-limiting findings only. This document records control evidence; it does not dismiss, suppress, or reclassify CodeQL alerts.
 
 ## Scanner evidence
 
-CodeQL run [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and the latest PR #41 CodeQL run [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on code/test head `c33c2ac41340139aaae08b8d93e726068e57a951` report the same findings:
+Historical CodeQL runs [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on PR #41 reported the original findings. The current PR #45 CodeQL run [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) on head `5dd7a720c47c0d046dda35783383efec71a79873` still reports the same nine SARIF results, now at these locations:
 
-- Seven `js/missing-rate-limiting` route sinks in `apps/api/src/routes/auth.ts`: lines 116, 196, 221, 255, 263, 274 and 314.
+- Seven `js/missing-rate-limiting` route sinks in `apps/api/src/routes/auth.ts`: lines 126, 207, 233, 267, 276, 288 and 328.
 - One `js/missing-rate-limiting` sink at the gateway route registration in `apps/api/src/routes/gateway.ts:124`.
 - One separate frontend `js/identity-replacement` result at `src/components/user/playground.tsx:68`, outside this backend PR.
 
-The query does not model the application's PostgreSQL/HMAC-backed custom limiter. The seven auth-route findings have explicit runtime controls; the gateway finding exposed a real pre-authentication gap and is now covered by PR #41's pre-auth middleware and tests. The latest CodeQL run still reports eight backend sinks (seven auth routes plus the gateway route) and one separate frontend finding. GitHub Advanced Security left an unresolved bot review thread on PR #41 at `apps/api/src/routes/gateway.ts:155` (comment ID `4730020503`); a control-evidence reply was posted, but the thread and alert remain open for independent review. All findings remain visible in SARIF; none has been dismissed or suppressed.
+The query does not model the application's PostgreSQL/HMAC-backed custom limiter. PR #45 now adds an independent persistent socket-peer bucket (60/300s) before all six public auth POST handlers and separate email buckets for registration, login, resend and recovery, closing the prior IP-plus-email rotation bypass. The seven auth-route findings remain in SARIF because CodeQL does not model the custom limiter. The gateway finding exposed a real pre-authentication gap and is now covered by PR #41's pre-auth middleware and tests. The current PR #45 run still reports eight backend sinks (seven auth routes plus the gateway route) and one separate frontend finding. GitHub Advanced Security left an unresolved bot review thread on PR #41 at `apps/api/src/routes/gateway.ts:155` (comment ID `4730020503`); a control-evidence reply was posted, but the thread and alert remain open for independent review. All findings remain visible in SARIF; none has been dismissed or suppressed.
+
+PR #45 exact-head evidence: workspace CI [#46348920288](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920288) passed frozen install, moderate/high/critical dependency audit, lint, frontend typecheck/build/tests, PostgreSQL schema/migrations, database/catalog/billing/API/OpenAPI/worker checks. API suite: 74 passed, 0 failed; worker suite: 15 passed, 0 failed. The new auth shared-IP, per-email and logout ordering tests passed, as did the PostgreSQL auth-limiter integration test. Gitleaks [#46348920292](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920292) passed. CodeQL [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) completed successfully but uploaded the nine findings listed above; workflow success is not a zero-finding or independent security sign-off.
 
 ## Auth route control map
 
-| Route | Persistent bucket | Order |
+| Route | Persistent buckets | Order |
 |---|---|---|
-| `POST /auth/register` | `signup`, socket peer + normalized email | Before Turnstile and identity-provider/database work |
-| `POST /auth/login` | `login`, socket peer + normalized email | Before Turnstile and identity-provider/database work |
-| `POST /auth/email/verify` | `verify-email`, socket peer | Before identity-provider verification |
-| `POST /auth/email/resend` | `resend-verification`, socket peer + normalized email | Before Turnstile and email-provider work |
-| `POST /auth/password/forgot` | `password-reset`, socket peer + normalized email | Before Turnstile and email-provider work |
-| `POST /auth/password/reset` | `password-reset-verify`, socket peer | Before identity-provider verification and account mutation |
-| `POST /auth/logout` | `logout`, authenticated user ID + socket peer | After session/CSRF verification, before session revocation |
+| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | After allowed-origin check and before request-body schema, Turnstile, provider, or account work |
+| `POST /auth/register` | `signup:email`, normalized email, 5 hits / 300 seconds | After shared IP bucket and schema validation |
+| `POST /auth/login` | `login:email`, normalized email, 10 hits / 300 seconds | After shared IP bucket and schema validation |
+| `POST /auth/email/verify` | Shared `auth:ip` bucket only | Before identity-provider verification |
+| `POST /auth/email/resend` | `resend-verification:email`, normalized email, 5 hits / 300 seconds | Before Turnstile and email-provider work |
+| `POST /auth/password/forgot` | `password-reset:email`, normalized email, 5 hits / 300 seconds | Before Turnstile and email-provider work |
+| `POST /auth/password/reset` | Shared `auth:ip` bucket only | Before identity-provider verification and account mutation |
+| `POST /auth/logout` | Shared `auth:ip` (60 / 300 seconds) plus `logout:user` (30 / 300 seconds) | After session/CSRF verification, before session revocation |
 
-Implementation: `apps/api/src/auth/auth-rate-limiter.ts` uses HMAC-SHA256 over scope and normalized identity, then an atomic PostgreSQL `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` against the unique bucket/window key. Raw email, user ID and IP values are not stored in the rate-limit row. Auth runtime configuration uses 10 hits per 300-second fixed window. `clientAddress` deliberately uses `request.socket.remoteAddress` and does not trust caller-supplied `X-Forwarded-For`.
+Implementation: `apps/api/src/auth/auth-rate-limiter.ts` uses HMAC-SHA256 over scope and normalized identity, then an atomic PostgreSQL `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` against the unique bucket/window key. Raw email, user ID and IP values are not stored in the rate-limit row. The default per-identity threshold remains 10 hits per 300-second fixed window; `consume()` accepts an explicit positive safe-integer override for the shared IP (60) and logout-user (30) buckets. `clientAddress` deliberately uses `request.socket.remoteAddress` and does not trust caller-supplied `X-Forwarded-For`.
+
+### 30 November — close the IP-plus-email rotation bypass
+
+The previous identity key combined socket peer and email in one bucket. An attacker could rotate email values to obtain a fresh bucket on every attempt, so it did not impose an independent per-IP ceiling. Public auth POST routes now consume a shared `auth:ip` bucket (60 / 300 seconds) before schema validation and external identity work, then apply separate normalized-email buckets for register (5), login (10), resend verification (5), and password recovery (5). Email verification/password reset are covered by the shared IP bucket; logout applies the shared IP bucket plus a separate user bucket. Both dimensions remain persistent, atomic, HMAC-only PostgreSQL records across API instances. This is defense-in-depth and does not trust forwarded headers before D-02 proxy approval.
 
 Existing executable evidence:
 
 - `apps/api/test/auth-rate-limiter.test.ts`: threshold behavior at the limiter unit boundary (fake database).
-- `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject with 429 before Turnstile, provider or account work.
-- `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes its limiter before session revocation.
+- `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject on the shared IP bucket before Turnstile, provider or account work; a separate login test verifies the email bucket is applied after the IP bucket and before Turnstile/provider work.
+- `apps/api/test/auth-rate-limiter.test.ts`: explicit shared-IP threshold override is tested independently from the default identity threshold.
+- `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes shared IP and user buckets before session revocation.
 
 ## Gateway finding and remediation
 
