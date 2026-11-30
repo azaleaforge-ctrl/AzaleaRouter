@@ -63,7 +63,7 @@ test("logout applies the persistent rate limiter before revoking the session", a
       },
     });
     assert.equal(response.status, 204);
-    assert.deepEqual(calls, ["logout", "revoke"]);
+    assert.deepEqual(calls, ["auth:ip", "logout:user", "revoke"]);
   } finally {
     await stop(server);
   }
