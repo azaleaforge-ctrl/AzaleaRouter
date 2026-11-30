@@ -1,6 +1,6 @@
 # BE-8 — CodeQL rate-limit manual triage
 
-**Verified:** 29 November 2026  
+**Verified:** 30 November 2026  
 **Scope:** Backend rate-limiting findings only. This document records control evidence; it does not dismiss, suppress, or reclassify CodeQL alerts.
 
 ## Scanner evidence
@@ -15,23 +15,29 @@ The query does not model the application's PostgreSQL/HMAC-backed custom limiter
 
 ## Auth route control map
 
-| Route | Persistent bucket | Order |
+| Route | Persistent buckets | Order |
 |---|---|---|
-| `POST /auth/register` | `signup`, socket peer + normalized email | Before Turnstile and identity-provider/database work |
-| `POST /auth/login` | `login`, socket peer + normalized email | Before Turnstile and identity-provider/database work |
-| `POST /auth/email/verify` | `verify-email`, socket peer | Before identity-provider verification |
-| `POST /auth/email/resend` | `resend-verification`, socket peer + normalized email | Before Turnstile and email-provider work |
-| `POST /auth/password/forgot` | `password-reset`, socket peer + normalized email | Before Turnstile and email-provider work |
-| `POST /auth/password/reset` | `password-reset-verify`, socket peer | Before identity-provider verification and account mutation |
-| `POST /auth/logout` | `logout`, authenticated user ID + socket peer | After session/CSRF verification, before session revocation |
+| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | After allowed-origin check and before request-body schema, Turnstile, provider, or account work |
+| `POST /auth/register` | `signup:email`, normalized email, 5 hits / 300 seconds | After shared IP bucket and schema validation |
+| `POST /auth/login` | `login:email`, normalized email, 10 hits / 300 seconds | After shared IP bucket and schema validation |
+| `POST /auth/email/verify` | Shared `auth:ip` bucket only | Before identity-provider verification |
+| `POST /auth/email/resend` | `resend-verification:email`, normalized email, 5 hits / 300 seconds | Before Turnstile and email-provider work |
+| `POST /auth/password/forgot` | `password-reset:email`, normalized email, 5 hits / 300 seconds | Before Turnstile and email-provider work |
+| `POST /auth/password/reset` | Shared `auth:ip` bucket only | Before identity-provider verification and account mutation |
+| `POST /auth/logout` | Shared `auth:ip` (60 / 300 seconds) plus `logout:user` (30 / 300 seconds) | After session/CSRF verification, before session revocation |
 
-Implementation: `apps/api/src/auth/auth-rate-limiter.ts` uses HMAC-SHA256 over scope and normalized identity, then an atomic PostgreSQL `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` against the unique bucket/window key. Raw email, user ID and IP values are not stored in the rate-limit row. Auth runtime configuration uses 10 hits per 300-second fixed window. `clientAddress` deliberately uses `request.socket.remoteAddress` and does not trust caller-supplied `X-Forwarded-For`.
+Implementation: `apps/api/src/auth/auth-rate-limiter.ts` uses HMAC-SHA256 over scope and normalized identity, then an atomic PostgreSQL `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` against the unique bucket/window key. Raw email, user ID and IP values are not stored in the rate-limit row. The default per-identity threshold remains 10 hits per 300-second fixed window; `consume()` accepts an explicit positive safe-integer override for the shared IP (60) and logout-user (30) buckets. `clientAddress` deliberately uses `request.socket.remoteAddress` and does not trust caller-supplied `X-Forwarded-For`.
+
+### 30 November — close the IP-plus-email rotation bypass
+
+The previous identity key combined socket peer and email in one bucket. An attacker could rotate email values to obtain a fresh bucket on every attempt, so it did not impose an independent per-IP ceiling. Public auth POST routes now consume a shared `auth:ip` bucket (60 / 300 seconds) before schema validation and external identity work, then apply separate normalized-email buckets for register (5), login (10), resend verification (5), and password recovery (5). Email verification/password reset are covered by the shared IP bucket; logout applies the shared IP bucket plus a separate user bucket. Both dimensions remain persistent, atomic, HMAC-only PostgreSQL records across API instances. This is defense-in-depth and does not trust forwarded headers before D-02 proxy approval.
 
 Existing executable evidence:
 
 - `apps/api/test/auth-rate-limiter.test.ts`: threshold behavior at the limiter unit boundary (fake database).
-- `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject with 429 before Turnstile, provider or account work.
-- `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes its limiter before session revocation.
+- `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject on the shared IP bucket before Turnstile, provider or account work; a separate login test verifies the email bucket is applied after the IP bucket and before Turnstile/provider work.
+- `apps/api/test/auth-rate-limiter.test.ts`: explicit shared-IP threshold override is tested independently from the default identity threshold.
+- `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes shared IP and user buckets before session revocation.
 
 ## Gateway finding and remediation
 
