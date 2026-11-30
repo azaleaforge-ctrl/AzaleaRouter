@@ -7,7 +7,7 @@
 
 Historical CodeQL runs [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on PR #41 reported the original findings. The current PR #45 CodeQL run [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) on head `5dd7a720c47c0d046dda35783383efec71a79873` still reports the same nine SARIF results, now at these locations:
 
-- Seven `js/missing-rate-limiting` route sinks in `apps/api/src/routes/auth.ts`: lines 116, 196, 221, 255, 263, 274 and 314.
+- Seven `js/missing-rate-limiting` route sinks in `apps/api/src/routes/auth.ts`: lines 126, 207, 233, 267, 276, 288 and 328.
 - One `js/missing-rate-limiting` sink at the gateway route registration in `apps/api/src/routes/gateway.ts:124`.
 - One separate frontend `js/identity-replacement` result at `src/components/user/playground.tsx:68`, outside this backend PR.
 
