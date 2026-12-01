@@ -1,8 +1,17 @@
 # BE-8 — CodeQL rate-limit manual triage
 
-**Verified:** 30 November 2026  
+**Verified:** 1 December 2026  
 **Scope:** Backend rate-limiting findings only. This document records control evidence; it does not dismiss, suppress, or reclassify CodeQL alerts.
 
+## 1 December — enforce the shared auth IP ceiling before JSON parsing
+
+The shared `auth:ip` limiter is now wired in `createApp()` ahead of `express.json()`, for the six public auth POST paths only. This closes a parser-order gap: malformed or oversized JSON could previously consume parser work and fail before the router-level limiter executed. The early middleware uses the same atomic PostgreSQL/HMAC bucket and socket-peer identity; it does not read or log the body, trust forwarded headers, or persist raw IP values. It marks the request after a successful consume so the route-level fallback does not count the same request twice. Direct integrations that mount `createAuthRouter()` without `createApp()` retain the route-level fallback. The authenticated logout route keeps its existing session/CSRF-before-user-bucket order.
+
+New regression coverage in `apps/api/test/auth-pre-parser-rate-limit.test.ts` verifies:
+- malformed JSON on a public auth route is rejected with 429 before Express JSON parsing;
+- a valid login request consumes the shared IP bucket exactly once, then the independent email bucket, before Turnstile/provider work.
+
+The middleware is only wired when the configured auth provider is enabled; auth remains disabled by default. This is a security hardening change, not identity-provider approval or production activation.
 ## Scanner evidence
 
 Historical CodeQL runs [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on PR #41 reported the original findings. The current PR #45 CodeQL run [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) on head `5dd7a720c47c0d046dda35783383efec71a79873` still reports the same nine SARIF results, now at these locations:
@@ -19,7 +28,7 @@ PR #45 exact-head evidence: workspace CI [#46348920288](https://github.com/azale
 
 | Route | Persistent buckets | Order |
 |---|---|---|
-| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | After allowed-origin check and before request-body schema, Turnstile, provider, or account work |
+| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | Before `express.json()` body parsing, route origin/schema validation, Turnstile, provider, or account work; direct-router fallback avoids double counting |
 | `POST /auth/register` | `signup:email`, normalized email, 5 hits / 300 seconds | After shared IP bucket and schema validation |
 | `POST /auth/login` | `login:email`, normalized email, 10 hits / 300 seconds | After shared IP bucket and schema validation |
 | `POST /auth/email/verify` | Shared `auth:ip` bucket only | Before identity-provider verification |
@@ -38,6 +47,7 @@ Existing executable evidence:
 
 - `apps/api/test/auth-rate-limiter.test.ts`: threshold behavior at the limiter unit boundary (fake database).
 - `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject on the shared IP bucket before Turnstile, provider or account work; a separate login test verifies the email bucket is applied after the IP bucket and before Turnstile/provider work.
+- `apps/api/test/auth-pre-parser-rate-limit.test.ts`: malformed JSON is rate-limited before `express.json()`; a valid login consumes the shared IP bucket once and then the per-email bucket.
 - `apps/api/test/auth-rate-limiter.test.ts`: explicit shared-IP threshold override is tested independently from the default identity threshold.
 - `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes shared IP and user buckets before session revocation.
 
