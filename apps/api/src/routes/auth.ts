@@ -74,9 +74,12 @@ async function consumeAuthIpRateLimit(
   rateLimiter: AuthRateLimiter,
   request: Parameters<RequestHandler>[0],
 ): Promise<void> {
-  // One shared per-peer bucket prevents email rotation and route switching from
-  // bypassing the authentication surface limit. The persistent DB bucket is
-  // authoritative across API instances.
+  // createApp consumes this bucket before express.json() parses public auth
+  // bodies. Keep a fallback for tests or integrations mounting this router
+  // directly, without double-counting requests handled by the early middleware.
+  if ((request as typeof request & { authIpRateLimitConsumed?: boolean }).authIpRateLimitConsumed) {
+    return;
+  }
   await rateLimiter.consume("auth:ip", clientAddress(request), 60);
 }
 
