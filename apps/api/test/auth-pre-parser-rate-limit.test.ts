@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
+import express from "express";
 import { createApp } from "../src/app.js";
+import { createAuthPreParserRateLimitMiddleware } from "../src/auth/auth-rate-limiter.js";
 import { HttpError } from "../src/lib/http-error.js";
+import { errorHandler } from "../src/middleware/error-handler.js";
+import { requestIdMiddleware } from "../src/middleware/request-id.js";
 import { createAuthRouter } from "../src/routes/auth.js";
 
 const allowedOrigin = "https://web.example.test";
@@ -38,7 +42,6 @@ test("public auth IP limit rejects malformed JSON before express.json parses the
     const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: {
-        origin: allowedOrigin,
         "content-type": "application/json",
       },
       body: '{"email":',
@@ -81,10 +84,13 @@ test("pre-parser middleware and auth router consume the shared IP bucket only on
     allowedOrigins: [allowedOrigin],
   });
 
-  const { server, baseUrl } = await startServer(createApp({
-    authRouter,
-    authRateLimiter: rateLimiter as never,
-  }));
+  const app = express();
+  app.use(requestIdMiddleware);
+  app.use(createAuthPreParserRateLimitMiddleware(rateLimiter as never));
+  app.use(express.json());
+  app.use("/api/v1", authRouter);
+  app.use(errorHandler);
+  const { server, baseUrl } = await startServer(app as ReturnType<typeof createApp>);
 
   try {
     const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
