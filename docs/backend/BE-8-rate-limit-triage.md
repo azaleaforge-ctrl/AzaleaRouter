@@ -47,6 +47,12 @@ Existing executable evidence:
 - `apps/api/test/auth-rate-limiter.test.ts`: explicit shared-IP threshold override is tested independently from the default identity threshold.
 - `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes shared IP and user buckets before session revocation.
 
+### 2 December — align pre-parser allowlist with Express route matching
+
+The early public-auth guard must match the router's actual path semantics. Express defaults to case-insensitive routing and non-strict trailing-slash handling. A literal lowercase/no-trailing-slash set check therefore allowed route variants such as `/API/V1/AUTH/LOGIN/` to reach the same auth handler while skipping the pre-parser IP bucket; the route-level fallback still ran, but only after JSON parsing.
+
+PR #50 normalizes only the request path used for this six-route allowlist: lowercase plus bounded trailing-slash removal. The allowlist itself and HTTP method gate remain unchanged. Regression tests send malformed JSON to uppercase/trailing-slash and trailing-slash variants and assert the shared `auth:ip` bucket returns 429 before the JSON parser can return 400. The normalizer uses a simple bounded loop, not an attacker-controlled regular expression.
+
 ## Gateway finding and remediation
 
 Before PR #41, the gateway registered API-key authentication as its first route middleware. The per-key `UsageService.preflight()` ran only after successful API-key authentication, so invalid-key attempts could reach the API-key hash lookup without an IP-level pre-auth limit. That is a real gap; the per-key RPM control alone does not protect the authentication lookup.
