@@ -1,6 +1,6 @@
 # BE-8 — CodeQL rate-limit manual triage
 
-**Verified:** 30 November 2026  
+**Verified:** 2 December 2026  
 **Scope:** Backend rate-limiting findings only. This document records control evidence; it does not dismiss, suppress, or reclassify CodeQL alerts.
 
 ## Scanner evidence
@@ -14,6 +14,12 @@ Historical CodeQL runs [#46224546483](https://github.com/azaleaforge-ctrl/Azalea
 The query does not model the application's PostgreSQL/HMAC-backed custom limiter. PR #45 now adds an independent persistent socket-peer bucket (60/300s) before all six public auth POST handlers and separate email buckets for registration, login, resend and recovery, closing the prior IP-plus-email rotation bypass. The seven auth-route findings remain in SARIF because CodeQL does not model the custom limiter. The gateway finding exposed a real pre-authentication gap and is now covered by PR #41's pre-auth middleware and tests. The current PR #45 run still reports eight backend sinks (seven auth routes plus the gateway route) and one separate frontend finding. GitHub Advanced Security left an unresolved bot review thread on PR #41 at `apps/api/src/routes/gateway.ts:155` (comment ID `4730020503`); a control-evidence reply was posted, but the thread and alert remain open for independent review. All findings remain visible in SARIF; none has been dismissed or suppressed.
 
 PR #45 exact-head evidence: workspace CI [#46348920288](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920288) passed frozen install, moderate/high/critical dependency audit, lint, frontend typecheck/build/tests, PostgreSQL schema/migrations, database/catalog/billing/API/OpenAPI/worker checks. API suite: 74 passed, 0 failed; worker suite: 15 passed, 0 failed. The new auth shared-IP, per-email and logout ordering tests passed, as did the PostgreSQL auth-limiter integration test. Gitleaks [#46348920292](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920292) passed. CodeQL [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) completed successfully but uploaded the nine findings listed above; workflow success is not a zero-finding or independent security sign-off.
+
+## Newly surfaced critical dependency advisory — 2 December 2026
+
+PR #47's documentation-inclusive head `eda27347bd3ec5ca31a910761d4a35990655c2a8` exposed a new critical dependency audit failure in workspace CI [#46804255100](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46804255100). The lockfile resolved `cross-spawn@7.0.6` through the `foreground-child@3.3.1` and ESLint dependency snapshots. GitHub-reviewed advisory [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) / CVE-2026-137199 describes Windows command injection when batch-file arguments are forwarded through `cmd.exe`; affected versions are `>=7.0.0 <7.1.0`, with 7.1.0 listed as the first patched version. The advisory is Critical (CVSS 9.2). This is a dependency-audit blocker; workflow success on the previous code/test head does not waive it.
+
+The remediation branch `security/cross-spawn-7-1-2-be8` adds a root pnpm override from the locked 7.0.6 selector to 7.1.2 and updates both the package and snapshot references in `pnpm-lock.yaml`. The selected registry tarball is `https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz`, with integrity `sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==`; its published dependency set remains `path-key`, `shebang-command`, and `which`. The exact-head frozen install and moderate/high/critical audit have not yet run on this remediation head; do not mark the advisory fixed until those checks pass and the lockfile contains no affected cross-spawn copy.
 
 ## Auth route control map
 

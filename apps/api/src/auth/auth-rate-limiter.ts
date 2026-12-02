@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { RequestHandler } from "express";
 import type { DatabaseClient } from "@azalea-router/database";
 import { HttpError } from "../lib/http-error.js";
 
@@ -44,4 +45,38 @@ export class AuthRateLimiter {
       throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many authentication attempts. Try again later.");
     }
   }
+}
+
+
+const PUBLIC_AUTH_POST_PATHS = new Set([
+  "/api/v1/auth/register",
+  "/api/v1/auth/login",
+  "/api/v1/auth/email/verify",
+  "/api/v1/auth/email/resend",
+  "/api/v1/auth/password/forgot",
+  "/api/v1/auth/password/reset",
+]);
+
+/**
+ * Enforce the shared public-auth IP bucket before express.json() parses an
+ * attacker-controlled body. The route-level helper remains as a fallback for
+ * callers/tests that mount createAuthRouter without createApp's early guard.
+ */
+export function createAuthPreParserRateLimitMiddleware(
+  rateLimiter: AuthRateLimiter,
+): RequestHandler {
+  return (request, _response, next) => {
+    if (request.method !== "POST" || !PUBLIC_AUTH_POST_PATHS.has(request.path)) {
+      next();
+      return;
+    }
+
+    void rateLimiter
+      .consume("auth:ip", request.socket.remoteAddress ?? "unknown", 60)
+      .then(() => {
+        (request as typeof request & { authIpRateLimitConsumed?: boolean }).authIpRateLimitConsumed = true;
+        next();
+      })
+      .catch(next);
+  };
 }

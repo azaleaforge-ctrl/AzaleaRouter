@@ -37,6 +37,7 @@ async function start(): Promise<void> {
   let auth: {
     router: ReturnType<typeof createAuthRouter>;
     sessionVerifier: AuthSessionService;
+    rateLimiter: AuthRateLimiter;
   } | undefined;
 
   if (env.AUTH_PROVIDER === "supabase") {
@@ -63,6 +64,7 @@ async function start(): Promise<void> {
 
     auth = {
       sessionVerifier: sessions,
+      rateLimiter,
       router: createAuthRouter({
         database,
         provider,
@@ -201,7 +203,11 @@ async function start(): Promise<void> {
 
   const app = createApp({
     ...(database ? { database } : {}),
-    ...(auth ? { authRouter: auth.router, sessionVerifier: auth.sessionVerifier } : {}),
+    ...(auth ? {
+      authRouter: auth.router,
+      sessionVerifier: auth.sessionVerifier,
+      authRateLimiter: auth.rateLimiter,
+    } : {}),
     ...(billingRouter ? { billingRouter } : {}),
     ...(apiKeyRouter ? { apiKeyRouter } : {}),
     ...(gatewayRouter ? { gatewayRouter } : {}),

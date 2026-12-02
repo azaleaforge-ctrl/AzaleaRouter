@@ -1,5 +1,6 @@
 import express, { type Router } from "express";
 import type { DatabaseClient } from "@azalea-router/database";
+import { createAuthPreParserRateLimitMiddleware, type AuthRateLimiter } from "./auth/auth-rate-limiter.js";
 import type { SessionVerifier } from "./auth/session-verifier.js";
 import { env } from "./config/env.js";
 import { logger } from "./lib/logger.js";
@@ -20,6 +21,7 @@ import { healthRouter } from "./routes/health.js";
 
 export interface AppDependencies {
   database?: DatabaseClient;
+  authRateLimiter?: AuthRateLimiter;
   authRouter?: Router;
   sessionVerifier?: SessionVerifier;
   billingRouter?: Router;
@@ -41,6 +43,9 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.use(requestIdMiddleware);
   app.use(createCorsMiddleware(env.WEB_ORIGIN ? { allowedOrigin: env.WEB_ORIGIN } : {}));
   app.use(requestObservabilityMiddleware);
+  if (dependencies.authRateLimiter) {
+    app.use(createAuthPreParserRateLimitMiddleware(dependencies.authRateLimiter));
+  }
   app.use(express.json({
     limit: "1mb",
     strict: true,
