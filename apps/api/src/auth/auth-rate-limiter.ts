@@ -57,6 +57,15 @@ const PUBLIC_AUTH_POST_PATHS = new Set([
   "/api/v1/auth/password/reset",
 ]);
 
+/** Match Express' default case-insensitive, non-strict route semantics. */
+function normalizeExpressPath(path: string): string {
+  let normalized = path.toLowerCase();
+  while (normalized.length > 1 && normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
 /**
  * Enforce the shared public-auth IP bucket before express.json() parses an
  * attacker-controlled body. The route-level helper remains as a fallback for
@@ -66,7 +75,7 @@ export function createAuthPreParserRateLimitMiddleware(
   rateLimiter: AuthRateLimiter,
 ): RequestHandler {
   return (request, _response, next) => {
-    if (request.method !== "POST" || !PUBLIC_AUTH_POST_PATHS.has(request.path)) {
+    if (request.method !== "POST" || !PUBLIC_AUTH_POST_PATHS.has(normalizeExpressPath(request.path))) {
       next();
       return;
     }
