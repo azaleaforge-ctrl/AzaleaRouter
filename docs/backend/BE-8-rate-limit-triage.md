@@ -51,7 +51,7 @@ Existing executable evidence:
 
 The early public-auth guard must match the router's actual path semantics. Express defaults to case-insensitive routing and non-strict trailing-slash handling. A literal lowercase/no-trailing-slash set check therefore allowed route variants such as `/API/V1/AUTH/LOGIN/` to reach the same auth handler while skipping the pre-parser IP bucket; the route-level fallback still ran, but only after JSON parsing.
 
-PR #50 normalizes only the request path used for this six-route allowlist: lowercase plus bounded trailing-slash removal. The allowlist itself and HTTP method gate remain unchanged. Regression tests send malformed JSON to uppercase/trailing-slash and trailing-slash variants and assert the shared `auth:ip` bucket returns 429 before the JSON parser can return 400. The normalizer uses a simple bounded loop, not an attacker-controlled regular expression.
+PR #51 normalizes only the request path used for this six-route allowlist: lowercase plus bounded trailing-slash removal. The allowlist itself and HTTP method gate remain unchanged. Regression tests send malformed JSON to uppercase/trailing-slash and trailing-slash variants and assert the shared `auth:ip` bucket returns 429 before the JSON parser can return 400. The normalizer uses a simple bounded loop, not an attacker-controlled regular expression.
 
 ## Gateway finding and remediation
 
