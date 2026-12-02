@@ -1,17 +1,8 @@
 # BE-8 — CodeQL rate-limit manual triage
 
-**Verified:** 1 December 2026  
+**Verified:** 2 December 2026  
 **Scope:** Backend rate-limiting findings only. This document records control evidence; it does not dismiss, suppress, or reclassify CodeQL alerts.
 
-## 1 December — enforce the shared auth IP ceiling before JSON parsing
-
-The shared `auth:ip` limiter is now wired in `createApp()` ahead of `express.json()`, for the six public auth POST paths only. This closes a parser-order gap: malformed or oversized JSON could previously consume parser work and fail before the router-level limiter executed. The early middleware uses the same atomic PostgreSQL/HMAC bucket and socket-peer identity; it does not read or log the body, trust forwarded headers, or persist raw IP values. It marks the request after a successful consume so the route-level fallback does not count the same request twice. Direct integrations that mount `createAuthRouter()` without `createApp()` retain the route-level fallback. The authenticated logout route keeps its existing session/CSRF-before-user-bucket order.
-
-New regression coverage in `apps/api/test/auth-pre-parser-rate-limit.test.ts` verifies:
-- malformed JSON on a public auth route is rejected with 429 before Express JSON parsing;
-- a valid login request consumes the shared IP bucket exactly once, then the independent email bucket, before Turnstile/provider work.
-
-The middleware is only wired when the configured auth provider is enabled; auth remains disabled by default. This is a security hardening change, not identity-provider approval or production activation.
 ## Scanner evidence
 
 Historical CodeQL runs [#46224546483](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46224546483) on PR #39 and [#46225032746](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46225032746) on PR #41 reported the original findings. The current PR #45 CodeQL run [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) on head `5dd7a720c47c0d046dda35783383efec71a79873` still reports the same nine SARIF results, now at these locations:
@@ -24,11 +15,17 @@ The query does not model the application's PostgreSQL/HMAC-backed custom limiter
 
 PR #45 exact-head evidence: workspace CI [#46348920288](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920288) passed frozen install, moderate/high/critical dependency audit, lint, frontend typecheck/build/tests, PostgreSQL schema/migrations, database/catalog/billing/API/OpenAPI/worker checks. API suite: 74 passed, 0 failed; worker suite: 15 passed, 0 failed. The new auth shared-IP, per-email and logout ordering tests passed, as did the PostgreSQL auth-limiter integration test. Gitleaks [#46348920292](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920292) passed. CodeQL [#46348920301](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46348920301) completed successfully but uploaded the nine findings listed above; workflow success is not a zero-finding or independent security sign-off.
 
+## Newly surfaced critical dependency advisory — 2 December 2026
+
+PR #47's documentation-inclusive head `eda27347bd3ec5ca31a910761d4a35990655c2a8` exposed a new critical dependency audit failure in workspace CI [#46804255100](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46804255100). The lockfile resolved `cross-spawn@7.0.6` through the `foreground-child@3.3.1` and ESLint dependency snapshots. GitHub-reviewed advisory [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) / CVE-2026-137199 describes Windows command injection when batch-file arguments are forwarded through `cmd.exe`; affected versions are `>=7.0.0 <7.1.0`, with 7.1.0 listed as the first patched version. The advisory is Critical (CVSS 9.2). This is a dependency-audit blocker; workflow success on the previous code/test head does not waive it.
+
+The remediation branch `security/cross-spawn-7-1-2-be8` adds a root pnpm override from the locked 7.0.6 selector to 7.1.2 and updates both the package and snapshot references in `pnpm-lock.yaml`. The selected registry tarball is `https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz`, with integrity `sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==`; its published dependency set remains `path-key`, `shebang-command`, and `which`. The exact-head frozen install and moderate/high/critical audit have not yet run on this remediation head; do not mark the advisory fixed until those checks pass and the lockfile contains no affected cross-spawn copy.
+
 ## Auth route control map
 
 | Route | Persistent buckets | Order |
 |---|---|---|
-| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | Before `express.json()` body parsing, route origin/schema validation, Turnstile, provider, or account work; direct-router fallback avoids double counting |
+| All six public auth POST routes | `auth:ip`, socket peer, 60 hits / 300 seconds | After allowed-origin check and before request-body schema, Turnstile, provider, or account work |
 | `POST /auth/register` | `signup:email`, normalized email, 5 hits / 300 seconds | After shared IP bucket and schema validation |
 | `POST /auth/login` | `login:email`, normalized email, 10 hits / 300 seconds | After shared IP bucket and schema validation |
 | `POST /auth/email/verify` | Shared `auth:ip` bucket only | Before identity-provider verification |
@@ -47,7 +44,6 @@ Existing executable evidence:
 
 - `apps/api/test/auth-rate-limiter.test.ts`: threshold behavior at the limiter unit boundary (fake database).
 - `apps/api/test/auth-route-rate-limit.test.ts`: all six public auth operations reject on the shared IP bucket before Turnstile, provider or account work; a separate login test verifies the email bucket is applied after the IP bucket and before Turnstile/provider work.
-- `apps/api/test/auth-pre-parser-rate-limit.test.ts`: malformed JSON is rate-limited before `express.json()`; a valid login consumes the shared IP bucket once and then the per-email bucket.
 - `apps/api/test/auth-rate-limiter.test.ts`: explicit shared-IP threshold override is tested independently from the default identity threshold.
 - `apps/api/test/auth-logout-rate-limit.test.ts`: logout consumes shared IP and user buckets before session revocation.
 
