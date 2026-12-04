@@ -1,6 +1,6 @@
 # Backend implementation status
 
-**Last updated:** 2 December 2026 (Asia/Jakarta)  
+**Last updated:** 4 December 2026 (Asia/Jakarta)  
 **Authority:** Backend PRD v0.4, live PR metadata, current branch refs/head SHAs, commit comparisons, review threads and GitHub Actions.  
 **Completion rule:** A stage is Done only when implementation, contracts, documentation, security/privacy requirements, tests and exact-head CI satisfy its PRD exit criteria.
 
@@ -212,3 +212,14 @@ An initial attempt to enforce frozen install omitted the catalog/billing build s
 - Execute BE-9 backup/restore, rollback, monitoring and incident drills only after production infrastructure, RPO/RTO and accountable owners are approved.
 - Obtain explicit external decisions/credentials for D-02/D-03/D-04/D-05/D-06/D-07/D-08/D-09/D-10/D-12/D-14/D-15/D-18. D-05 remains blocked: the public Enterprise Access Agreement is only a template and does not replace an executed Order Form/DPA or AzaleaRouter-specific written scope approval. The catalog must reach 50 verified canonical chat-capable models before public launch.
 - Only after all BE-0..BE-9 criteria are evidenced, reviews resolved, exact-head CI green, dependency chain clean and final audit passed may PRs be merged one at a time in dependency order, verifying each merge commit before proceeding. No release, deployment, customer charging or paid upstream traffic is authorized.
+
+
+## Run refresh — 4 December 2026
+
+- Re-fetched PR metadata and current implementation-status document. PR #51 remains open/Draft, based on PR #47 head `c95f3533ba9c8251f50198981a20f56d27e6d943`; its current head is `847add24b97746236ab10f317d7514f2297cd518`. PR #47 remains open/Draft on PR #46; PR #46 remains open/Draft on PR #45. No merge was performed.
+- Re-verified exact-head workflows for PR #51 at `847add24b97746236ab10f317d7514f2297cd518`: [workspace CI #46805488709](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46805488709), [CodeQL #46805488421](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46805488421), and [Gitleaks #46805488404](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/46805488404) completed successfully. Workspace CI reported frozen-lockfile/dependency audit and workspace/API/worker checks passing (API 77/77; worker 15/15); Gitleaks scanned 784 commits with no leaks. CodeQL workflow success is not a zero-finding sign-off: the same nine SARIF findings remain (seven auth, one gateway, one separate frontend identity-replacement finding).
+- PR #51 has no submitted reviews or inline review threads. PR #41 still has one unresolved Advanced Security gateway rate-limiting thread; its custom PostgreSQL/HMAC control needs independent manual security review. Do not dismiss or suppress the alert as a substitute for that review.
+- Reviewed the current pre-parser limiter implementation and regression tests. The limiter is persistent PostgreSQL/HMAC, fails closed on storage errors, uses socket peer identity without trusting forwarded headers, and normalizes case/trailing slash to match Express route semantics. The malformed-JSON regression covers uppercase and trailing-slash variants. This review is a source inspection, not an independent penetration test.
+- Stage gate refresh: BE-0 remains blocked by missing executed upstream Order Form/DPA and AzaleaRouter-specific written scope approval (D-05); BE-3 public catalog remains blocked at 0 verified active canonical chat-capable models; BE-8 remains in progress pending independent security review and operational hardening; BE-9 remains blocked pending real infrastructure backup/restore, rollback, monitoring and incident-drill evidence. No BE-0..BE-9 stage is marked Done.
+- Checks not run in this environment: local clone, frozen install, lint, typecheck, build, unit/integration/E2E, migration and penetration tests. GitHub Actions evidence above is the only current execution evidence. No live upstream calls, customer charging, payment processing, production personal-data processing, release or deployment was performed or authorized.
+- Next action: obtain independent security review for the persistent rate-limit controls and resolve the outstanding PR #41 review thread; continue non-production work on remaining BE-8/BE-9 criteria. Keep all PRs Draft and unmerged until every BE stage passes its exit criteria and the global merge gate.
