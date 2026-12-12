@@ -1,6 +1,6 @@
 # Backend implementation status
 
-**Last updated:** 4 December 2026 (Asia/Jakarta)  
+**Last updated:** 12 December 2026 (Asia/Jakarta)  
 **Authority:** Backend PRD v0.4, live PR metadata, current branch refs/head SHAs, commit comparisons, review threads and GitHub Actions.  
 **Completion rule:** A stage is Done only when implementation, contracts, documentation, security/privacy requirements, tests and exact-head CI satisfy its PRD exit criteria.
 
@@ -242,3 +242,14 @@ An initial attempt to enforce frozen install omitted the catalog/billing build s
 - PR #41 still has an unresolved GitHub Advanced Security review thread at `apps/api/src/routes/gateway.ts:155`. The author response documents the custom PostgreSQL/HMAC pre-auth limiter, but the independent security review remains outstanding.
 - BE-0..BE-9 remain not Done as an overall program. D-05 remains a hard paid-production no-go: no executed Order Form/DPA or AzaleaRouter-specific written downstream permission is evidenced in the repository. Catalog sync, auth provider, gateway, payment and customer charging remain disabled by default. No production data processing, release or deployment is authorized.
 - Local clone/install/typecheck/test was not run in this environment; this run verified GitHub-hosted exact-head workflows only. Next work: close the independent review/security evidence gaps, refresh the stage tracker against the current full PR chain, and continue only safe backend increments. Do not merge until all BE-0..BE-9 exit criteria are met.
+
+
+## Run refresh — 12 December 2026
+
+- Re-fetched the repository PR inventory and active security chain. PR #51 remains open/Draft, based on PR #47 head `c95f3533ba9c8251f50198981a20f56d27e6d943`; current head before this status update was `e3efb66710ba35d2b9aba52046271212e1002500`. PR #47 remains open/Draft on PR #46; PR #46 remains open/Draft on PR #45. PR #3 and #4 remain closed unmerged. No PR has been merged.
+- Exact-head GitHub Actions for PR #51 code/test head `e3efb66710ba35d2b9aba52046271212e1002500`: workspace CI [#48704327486](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/48704327486), CodeQL [#48704327654](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/48704327654), and Gitleaks [#48704327480](https://github.com/azaleaforge-ctrl/AzaleaRouter/actions/runs/48704327480) completed successfully. The workflows are green; CodeQL workflow success is not a zero-finding sign-off and does not replace manual review.
+- PR #51's path-normalization patch remains limited to matching Express case-insensitive/non-strict route semantics in the pre-parser auth limiter, plus malformed-JSON regression tests and security/status documentation. The new tests assert uppercase and trailing-slash login variants are rejected by the shared IP limiter before JSON parsing. No production auth provider or paid integration is enabled.
+- PR #51 has no submitted reviews or inline review threads. PR #41 still has an unresolved GitHub Advanced Security thread at `apps/api/src/routes/gateway.ts:155`; the author's evidence reply is not independent approval. The custom PostgreSQL/HMAC rate-limit controls still require independent security review. No alert was dismissed/suppressed and no thread was resolved.
+- Stage status remains: BE-0 blocked by missing executed upstream Order Form/DPA and AzaleaRouter-specific written scope approval (D-05); BE-1/2/4/5/6/7 remain partial against full exit criteria; BE-3 public catalog threshold remains 0 verified active canonical chat-capable models; BE-8 remains in progress pending independent security review and remaining admin/operational controls; BE-9 remains blocked pending real-infrastructure backup/restore, rollback, monitoring and incident-drill evidence. No stage is marked Done.
+- Local clone/install/lint/typecheck/build/unit/integration/E2E/migration/penetration checks were not run in this environment. GitHub-hosted workflow evidence above is the available execution evidence for the PR #51 code/test head only. The documentation update in this commit requires its own exact-head workflows.
+- No merge, release, deployment, live upstream call, payment processing, customer charge or production personal-data processing was performed or authorized. Next action: obtain independent security review for the persistent rate-limit controls, resolve the PR #41 thread only after that review, and continue remaining stage acceptance work. Keep every PR Draft and unmerged until BE-0 through BE-9 are complete and verified.
