@@ -115,3 +115,34 @@ test("pre-parser middleware and auth router consume the shared IP bucket only on
     await stopServer(server);
   }
 });
+
+test("pre-parser rate limit covers Express case-insensitive and trailing-slash auth paths", async () => {
+  const calls: Array<{ scope: string; maximumHits: number | undefined }> = [];
+  const rateLimiter = {
+    consume: async (scope: string, _identity: string, maximumHits?: number) => {
+      calls.push({ scope, maximumHits });
+      throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many authentication attempts. Try again later.");
+    },
+  };
+
+  const { server, baseUrl } = await startServer(createApp({ authRateLimiter: rateLimiter as never }));
+  try {
+    for (const path of ["/API/V1/AUTH/LOGIN/", "/api/v1/auth/login/"]) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"email":',
+      });
+      assert.equal(response.status, 429, `expected pre-parser rejection for ${path}`);
+      const body = (await response.json()) as { error: { code: string } };
+      assert.equal(body.error.code, "AUTH_RATE_LIMITED");
+    }
+
+    assert.deepEqual(calls.map(({ scope, maximumHits }) => ({ scope, maximumHits })), [
+      { scope: "auth:ip", maximumHits: 60 },
+      { scope: "auth:ip", maximumHits: 60 },
+    ]);
+  } finally {
+    await stopServer(server);
+  }
+});
